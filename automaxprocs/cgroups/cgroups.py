@@ -8,7 +8,7 @@ from .errors import (
     CgroupSubsysFormatInvalidError,
     MountPointFormatInvalidError,
     PathNotExposedFromMountPointError)
-from .cgroup import CGroup
+from .cgroup import CGroup, CGroupV2
 import math
 
 
@@ -52,7 +52,8 @@ class CGroups(UserDict):
     def cpu_quota(self):
         cpu_cgroup = self.get(_cgroupSubsysCPU)
         if not cpu_cgroup:
-            return -1, False
+            unified = self.get("")
+            return unified.cpu_quota() if unified else (-1, False)
 
         try:
             cfs_quota_us = cpu_cgroup.read_int(_cgroupCPUCFSQuotaUsParam)
@@ -103,6 +104,18 @@ def new_cgroups(proc_path_mount_info,
     cgroups = {}
 
     def new_mount_point(mp: MountPoint) -> None:
+        if mp.fs_type == "cgroup2":
+            unified = cgroup_subsystems.get("")
+            if unified is not None:
+                try:
+                    path = mp.translate(unified.name)
+                except PathNotExposedFromMountPointError:
+                    return
+                if "" in cgroups:
+                    cgroups[""].add_mount(path, mp.mount_point)
+                else:
+                    cgroups[""] = CGroupV2(path, mp.mount_point)
+            return
         # 判断文件系统是否是cgroup
         if mp.fs_type != _cgroupFSType:
             return
